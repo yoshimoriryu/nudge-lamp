@@ -107,12 +107,15 @@ public enum SecureFile {
 
     /// Writes `data` to a temporary owner-only file and renames it into place, so readers never
     /// see half a file. Renaming replaces a link at the path instead of writing through it.
-    public static func writeAtomically(_ data: Data, to url: URL) throws {
+    /// - Parameter mode: the new file's permissions; owner-only unless a caller keeps an existing file's mode.
+    public static func writeAtomically(_ data: Data, to url: URL, mode: mode_t = 0o600) throws {
         let directory = url.deletingLastPathComponent()
         let temp = directory.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
         let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw SecureFileError.system(temp.path, errno: errno) }
         var failure: Int32?
+        // Set after creating, so the umask cannot change it and the file is never briefly wider.
+        if mode != 0o600, fchmod(fd, mode & 0o777) != 0 { failure = errno }
         data.withUnsafeBytes { buffer in
             var offset = 0
             while offset < buffer.count {

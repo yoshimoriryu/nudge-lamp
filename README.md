@@ -60,15 +60,25 @@ Nudge Lamp can reach your iPhone in two ways. Both live under **Phone** in the m
 
 Claude Code's [Remote Control](https://code.claude.com/docs/en/remote-control) can push to the Claude iPhone app when a session needs you. Turn on **Push when actions required** in `/config` to get them. By default it only holds back while the terminal is focused, so you can get a push for a prompt you are already looking at.
 
-Nudge Lamp keeps a marker file that exists only while you are at the Mac: the screen is unlocked and awake and you used the keyboard or mouse within the last two minutes (see **Away After No Input For**). Claude Code skips its pushes while that file exists. To switch it on, add this under `"env"` in `~/.claude/settings.json`. **Copy Setting for Claude Code** in the menu copies the line for you:
+Nudge Lamp keeps a marker file that exists only while you are at the Mac: the screen is unlocked and awake and you used the keyboard or mouse within the last two minutes (see **Away After No Input For**). Claude Code skips its pushes while that file exists.
+
+To switch it on, choose **Phone → Set Up Claude Code…**. Nudge Lamp also offers this once, a few seconds after its first launch. Nothing changes until you click **Add**. Then Nudge Lamp:
+
+- adds one `CLAUDE_CLIENT_PRESENCE_FILE` line under `"env"` in `~/.claude/settings.json`,
+- turns on **Push when actions required**, the same switch as in `/config` (`inputNeededNotifEnabled`). You can untick this in the dialog,
+- leaves every other byte of the file as it was, checks the result before saving, and keeps the original next to it as `settings.json.nudgelamp-backup`,
+- follows a link into a dotfiles repo and edits the real file, keeping its permissions,
+- changes nothing if the file is not valid JSON, or if Claude Code saves it at the same moment.
+
+**Remove Claude Code Settings…** in the same menu takes out exactly those lines. Start new sessions afterwards, since running ones keep their old settings, and start them with Remote Control, for example `alias cc='claude --remote-control'`.
+
+To do it by hand instead, add this under `"env"`, with your own home folder in the path:
 
 ```json
 "env": {
   "CLAUDE_CLIENT_PRESENCE_FILE": "/Users/you/Library/Application Support/NudgeLamp/present"
 }
 ```
-
-Use your own home folder in the path, then start new sessions. Nudge Lamp only reads `settings.json` and never edits it.
 
 Nudge Lamp removes the file:
 

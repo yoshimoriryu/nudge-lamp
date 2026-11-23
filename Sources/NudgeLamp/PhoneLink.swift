@@ -102,6 +102,7 @@ final class PhoneLink: NSObject {
             }
         }
         reload()
+        offerClaudeSetupOnce()
     }
 
     /// Removes the presence file. Runs on quit.
@@ -227,8 +228,10 @@ final class PhoneLink: NSObject {
         skip.toolTip = "Keeps a file that tells Claude Code not to push to your phone while you are here"
         skip.subtitle = presenceSubtitle
         menu.addItem(skip)
-        if claudeSetup != .ready {
-            menu.addItem(action("Copy Setting for Claude Code…", #selector(copyClaudeSetting)))
+        if claudeSetup == .ready {
+            menu.addItem(action("Remove Claude Code Settings…", #selector(removeClaudeSettings)))
+        } else {
+            menu.addItem(action("Set Up Claude Code…", #selector(setUpClaude)))
         }
 
         menu.addItem(.separator())
@@ -380,31 +383,104 @@ final class PhoneLink: NSObject {
 
     @objc private func sendTestPush() { engine.sendTest() }
 
-    @objc private func copyClaudeSetting() {
-        let snippet = ClaudeSettings.snippet(marker: engine.markerURL)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(snippet, forType: .string)
-
+    /// Offers to add the presence setting (and the push switch) to ~/.claude/settings.json.
+    /// Nothing is written unless the user clicks Add.
+    @objc private func setUpClaude() {
+        defaults.set(true, forKey: Self.claudeSetupAskedKey)
+        let url = ClaudeSettings.userSettingsURL
         let alert = NSAlert()
-        alert.messageText = "Copied the setting for Claude Code"
+        alert.messageText = "Send Claude Code pushes to your phone only when you're away?"
+        var replacing = ""
+        if case .otherFile(let path) = claudeSetup {
+            replacing = "\n\nIt currently names another file (\(path)); that value will be replaced."
+        }
         alert.informativeText = """
-        Paste it inside the "env" block of ~/.claude/settings.json (create the block if it is missing):
+        Nudge Lamp will add one line under "env" in ~/.claude/settings.json:
 
-        "env": {
-          \(snippet)
-        }
+        \(ClaudeSettings.snippet(marker: engine.markerURL))
 
-        Then start new Claude Code sessions, or restart running ones. While you are at the Mac, \
-        Claude Code then skips its Remote Control pushes to your phone. Nudge Lamp never edits \
-        that file itself, since it also holds your permission rules.
+        so Claude Code skips its Remote Control pushes while you are at the Mac.\(replacing)
+
+        The rest of the file is left exactly as it is, and the original is kept next to it as \
+        settings.json.nudgelamp-backup. You can undo it from the Phone menu.
+
+        Start new Claude Code sessions afterwards; running ones keep their old settings. To get \
+        pushes, start sessions with Remote Control, for example with: alias cc='claude --remote-control'
         """
-        alert.addButton(withTitle: "Done")
-        alert.addButton(withTitle: "Open settings.json")
+        let checkbox = NSButton(checkboxWithTitle: "Also turn on \"Push when actions required\"", target: nil, action: nil)
+        checkbox.state = .on
+        alert.accessoryView = checkbox
+        alert.addButton(withTitle: "Add")
+        alert.addButton(withTitle: "Not Now")
+        alert.addButton(withTitle: "Don't Ask Again")
         NSApp.activate()
-        if alert.runModal() == .alertSecondButtonReturn {
-            NSWorkspace.shared.activateFileViewerSelecting([ClaudeSettings.userSettingsURL])
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let change = SettingsEditor.Change(
+            env: [ClaudeSettings.presenceKey: engine.markerURL.path],
+            flags: checkbox.state == .on ? [SettingsEditor.pushWhenActionsRequired: true] : [:]
+        )
+        do {
+            let backup = try SettingsEditor.edit(url) { text throws(SettingsEditor.Failure) in
+                try SettingsEditor.applying(change, to: text)
+            }
+            reload()
+            inform(
+                "Claude Code is set up",
+                "Start a new session with claude --remote-control and your phone gets pushes only while you are away."
+                    + (backup.map { "\n\nBackup: \($0.path)" } ?? "")
+            )
+        } catch {
+            inform("Claude Code settings were not changed", error.description + "\n\n" + url.path)
         }
-        reload()
+    }
+
+    /// Takes out exactly what Set Up Claude Code added.
+    @objc private func removeClaudeSettings() {
+        let alert = NSAlert()
+        alert.messageText = "Remove Nudge Lamp's lines from Claude Code's settings?"
+        alert.informativeText = """
+        Removes the \(ClaudeSettings.presenceKey) line from "env" and the "Push when actions required" \
+        switch from ~/.claude/settings.json. Everything else stays. New sessions will push to your \
+        phone even while you are at the Mac.
+        """
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            try SettingsEditor.edit(ClaudeSettings.userSettingsURL) { text throws(SettingsEditor.Failure) in
+                try SettingsEditor.removing(
+                    envKeys: [ClaudeSettings.presenceKey],
+                    flags: [SettingsEditor.pushWhenActionsRequired],
+                    from: text
+                )
+            }
+            reload()
+        } catch {
+            inform("Claude Code settings were not changed", error.description)
+        }
+    }
+
+    private func inform(_ title: String, _ text: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        NSApp.activate()
+        alert.runModal()
+    }
+
+    private static let claudeSetupAskedKey = "phone.claudeSetupAsked"
+
+    /// Asks once, a few seconds after launch, if Claude Code is not set up yet.
+    private func offerClaudeSetupOnce() {
+        guard !defaults.bool(forKey: Self.claudeSetupAskedKey), Bundle.main.bundleIdentifier != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            MainActor.assumeIsolated { [weak self] in
+                guard let self, self.claudeSetup != .ready, !self.defaults.bool(forKey: Self.claudeSetupAskedKey) else { return }
+                self.setUpClaude()
+            }
+        }
     }
 
     /// Creates the ntfy settings file with a new random topic if there is none, then shows
@@ -501,7 +577,7 @@ final class PhoneLink: NSObject {
         let markerURL = PresenceMarker.defaultURL
         let claude: String = switch ClaudeSettings.presenceSetup(marker: markerURL) {
         case .ready: "set in ~/.claude/settings.json"
-        case .missing: "not set. Add \(ClaudeSettings.snippet(marker: markerURL)) under env"
+        case .missing: "not set. Use Phone > Set Up Claude Code in the menu"
         case .otherFile(let path): "points at another file: \(path)"
         case .unreadable: "~/.claude/settings.json could not be read"
         }
