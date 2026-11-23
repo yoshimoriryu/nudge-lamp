@@ -424,3 +424,43 @@ private final class Rig {
         #expect(!PresenceGuard.isGone(getpid()))
     }
 }
+
+@Suite struct GapCoverageTests {
+    /// The default ntfy mode also covers the gap: a prompt that appears while the presence file
+    /// still mutes the Claude app is pushed through ntfy once you are away.
+    @Test func defaultModeCoversPromptsMutedJustAfterYouLeave() throws {
+        let rig = try Rig(.init(pushOn: true, grace: 30, scope: .everyWait))
+        rig.tick(here, [], seconds: 5)
+        rig.tick(here, [sessionView(.blocked)], seconds: 1)
+        #expect(rig.engine.muting, "the Claude app skipped this prompt")
+        rig.tick(gone, [sessionView(.blocked)], seconds: 40)
+        #expect(rig.fake.sent.count == 1)
+    }
+}
+
+/// Sends one real push through NtfyClient to ntfy.sh on a fresh random topic and reads it back
+/// from ntfy's own API. Off by default; run with NUDGE_LAMP_LIVE_NTFY=1.
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["NUDGE_LAMP_LIVE_NTFY"] == "1"))
+struct LiveNtfyTests {
+    @Test func pushReachesNtfyAndReadsBackIntact() async throws {
+        let topic = NtfyConfig.randomTopic()
+        let config = try NtfyConfig(topic: topic).validated()
+        let content = PushContent(title: "Test from Nudge Lamp", body: "Live check.\nSecond line.", priority: 3, tags: ["bulb"])
+        let request = Ntfy.request(config, content: content)
+        #expect(request.url?.absoluteString == "https://ntfy.sh/", "the topic is not in the URL")
+
+        let sent = await NtfyClient().send(request)
+        #expect(sent.isSuccess, "\(String(describing: sent.failure))")
+
+        let poll = URL(string: "https://ntfy.sh/\(topic)/json?poll=1&since=all")!
+        let (data, _) = try await URLSession.shared.data(from: poll)
+        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
+        let messages = lines.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+        let message = try #require(messages.first { $0["event"] as? String == "message" })
+        #expect(message["title"] as? String == content.title)
+        #expect(message["message"] as? String == content.body)
+        #expect(message["priority"] as? Int == 3)
+        #expect(message["tags"] as? [String] == ["bulb"])
+        #expect(messages.filter { $0["event"] as? String == "message" }.count == 1, "exactly one push")
+    }
+}
