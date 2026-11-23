@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Where phone pushes go: an ntfy server and topic, plus an optional access token.
 ///
@@ -155,8 +156,11 @@ public struct NtfyConfig: Codable, Equatable, Sendable {
     /// Loads the server from the settings file and the topic and token from `secrets`.
     /// The file must be owner-only, as ssh demands of a private key.
     public static func load(from url: URL = defaultURL, secrets: SecretStore = KeychainStore.ntfy) throws(LoadError) -> NtfyConfig {
+        // The settings file marks ntfy as set up (every save writes it). Without it the keychain
+        // is not touched at all, which keeps the Security framework out of memory for most users.
+        guard SecureFile.exists(url) else { throw .missing }
         var model = FileModel()
-        if SecureFile.exists(url) {
+        do {
             let data: Data
             do {
                 data = try SecureFile.readPrivate(url, limit: fileSizeLimit)
@@ -318,10 +322,19 @@ public enum Ntfy {
 /// Posts pushes over an ephemeral session: no cookies, no cache, no saved credentials, and
 /// redirects are refused so a token can never be replayed to another host.
 public final class NtfyClient: Sendable {
-    private let session: URLSession
+    private let configuration: @Sendable () -> URLSessionConfiguration
+    /// Created on the first send, so a Mac that never pushes never loads the networking stack.
+    private let session = Mutex<URLSession?>(nil)
 
     /// - Parameter protocolClasses: test hook for stubbing the network.
     public init(protocolClasses: [AnyClass]? = nil) {
+        configuration = { Self.makeConfiguration(protocolClasses) }
+    }
+
+    /// Whether a network session exists yet. For tests.
+    public var isStarted: Bool { session.withLock { $0 != nil } }
+
+    private static func makeConfiguration(_ protocolClasses: [AnyClass]?) -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
@@ -333,14 +346,20 @@ public final class NtfyClient: Sendable {
         configuration.tlsMinimumSupportedProtocolVersion = .TLSv12
         configuration.httpMaximumConnectionsPerHost = 2
         if let protocolClasses { configuration.protocolClasses = protocolClasses }
-        session = URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
+        return configuration
     }
 
     deinit {
-        session.finishTasksAndInvalidate()
+        session.withLock { $0?.finishTasksAndInvalidate() }
     }
 
     public func send(_ request: URLRequest) async -> Result<Void, Ntfy.SendError> {
+        let session = session.withLock { current -> URLSession in
+            if let current { return current }
+            let made = URLSession(configuration: configuration(), delegate: RefuseRedirects(), delegateQueue: nil)
+            current = made
+            return made
+        }
         do {
             let (_, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { return .failure(.notHTTP) }

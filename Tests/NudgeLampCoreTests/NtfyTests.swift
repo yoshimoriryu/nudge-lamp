@@ -204,10 +204,19 @@ private let goodTopic = "nudge-abcdefghijklmnopqrstuvwxyz"
         #expect(try NtfyConfig.load(from: url, secrets: secrets).token == nil)
     }
 
-    @Test func topicInKeychainWithoutFileUsesDefaultServer() throws {
+    @Test func withoutTheFileTheKeychainIsNeverTouched() throws {
         let (_, url) = try paths()
-        let secrets = MemorySecrets(["topic": goodTopic])
-        let config = try NtfyConfig.load(from: url, secrets: secrets)
+        // A store that fails on any access proves load() did not reach it.
+        #expect(throws: NtfyConfig.LoadError.missing) {
+            try NtfyConfig.load(from: url, secrets: MemorySecrets(["topic": goodTopic], failWith: errSecInteractionNotAllowed))
+        }
+    }
+
+    @Test func fileWithoutServerUsesDefaultServer() throws {
+        let (scratch, url) = try paths()
+        try SecureFile.ensurePrivateDirectory(url.deletingLastPathComponent())
+        try scratch.write("{}", to: url)
+        let config = try NtfyConfig.load(from: url, secrets: MemorySecrets(["topic": goodTopic]))
         #expect(config.server == NtfyConfig.defaultServer)
     }
 
@@ -220,7 +229,9 @@ private let goodTopic = "nudge-abcdefghijklmnopqrstuvwxyz"
     }
 
     @Test func keychainFailureIsReportedNotTreatedAsMissing() throws {
-        let (_, url) = try paths()
+        let (scratch, url) = try paths()
+        try SecureFile.ensurePrivateDirectory(url.deletingLastPathComponent())
+        try scratch.write("{}", to: url)
         let failing = MemorySecrets(failWith: errSecAuthFailed)
         #expect(throws: NtfyConfig.LoadError.keychain(SecretError(errSecAuthFailed))) {
             try NtfyConfig.load(from: url, secrets: failing)
@@ -428,6 +439,15 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         let config = try NtfyConfig(topic: token == nil ? goodTopic : "alerts", token: token).validated()
         let content = PushContent(title: "t", body: "b", priority: 4, tags: ["bulb"])
         return await client.send(Ntfy.request(config, content: content))
+    }
+
+    @Test func networkStackStartsOnlyOnFirstSend() async throws {
+        let lazy = NtfyClient(protocolClasses: [StubProtocol.self])
+        #expect(!lazy.isStarted, "creating the client loads nothing")
+        StubProtocol.reset(.init(status: 200))
+        let config = try NtfyConfig(topic: goodTopic).validated()
+        _ = await lazy.send(Ntfy.request(config, content: PushContent(title: "t", body: "b", priority: 3, tags: [])))
+        #expect(lazy.isStarted)
     }
 
     @Test func successOn2xx() async throws {
