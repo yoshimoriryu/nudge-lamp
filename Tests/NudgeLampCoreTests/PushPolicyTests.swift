@@ -456,3 +456,73 @@ private struct Clock {
         #expect(content.body.hasPrefix("x: waiting\n"))
     }
 }
+
+@Suite struct WakePolicyTests {
+    @Test func workingKeepsAwakeIdleDoesNot() {
+        var policy = WakePolicy()
+        let awake1 = policy.shouldStayAwake([sessionView(.working)], now: start)
+        #expect(awake1)
+        let awake2 = policy.shouldStayAwake([sessionView(.idle)], now: start)
+        #expect(!awake2)
+        let awake3 = policy.shouldStayAwake([], now: start)
+        #expect(!awake3)
+    }
+
+    @Test func waitingKeepsAwakeOnlyUpToTheCap() {
+        var policy = WakePolicy(blockedFor: 1800)
+        let blocked = [sessionView(.blocked)]
+        let awake4 = policy.shouldStayAwake(blocked, now: start)
+        #expect(awake4)
+        let awake5 = policy.shouldStayAwake(blocked, now: start.addingTimeInterval(1799))
+        #expect(awake5)
+        let awake6 = policy.shouldStayAwake(blocked, now: start.addingTimeInterval(1800))
+        #expect(!awake6, "a forgotten prompt does not hold the Mac all night")
+        let awake7 = policy.shouldStayAwake(blocked, now: start.addingTimeInterval(86_400))
+        #expect(!awake7)
+    }
+
+    @Test func finishedHasAShorterCap() {
+        var policy = WakePolicy(blockedFor: 1800, finishedFor: 300)
+        let finished = [sessionView(.finished)]
+        let awake8 = policy.shouldStayAwake(finished, now: start)
+        #expect(awake8)
+        let awake9 = policy.shouldStayAwake(finished, now: start.addingTimeInterval(300))
+        #expect(!awake9)
+    }
+
+    @Test func aNewPromptRestartsTheCap() {
+        var policy = WakePolicy(blockedFor: 100)
+        _ = policy.shouldStayAwake([sessionView(.blocked)], now: start)
+        let expired = policy.shouldStayAwake([sessionView(.blocked)], now: start.addingTimeInterval(150))
+        #expect(!expired)
+        _ = policy.shouldStayAwake([sessionView(.working)], now: start.addingTimeInterval(151))
+        let awake10 = policy.shouldStayAwake([sessionView(.blocked)], now: start.addingTimeInterval(2))
+        #expect(awake10, "the next prompt gets its own window")
+    }
+
+    @Test func anyActiveSessionWins() {
+        var policy = WakePolicy(blockedFor: 10)
+        _ = policy.shouldStayAwake([sessionView(.blocked, id: "a")], now: start)
+        let mixed = [sessionView(.blocked, id: "a"), sessionView(.working, id: "b")]
+        let awake11 = policy.shouldStayAwake(mixed, now: start.addingTimeInterval(3600))
+        #expect(awake11)
+    }
+
+    @Test func clockGoingBackDoesNotHoldForever() {
+        var policy = WakePolicy(blockedFor: 100)
+        _ = policy.shouldStayAwake([sessionView(.blocked)], now: start)
+        let back = start.addingTimeInterval(-86_400)
+        let awake12 = policy.shouldStayAwake([sessionView(.blocked)], now: back)
+        #expect(awake12)
+        let awake13 = policy.shouldStayAwake([sessionView(.blocked)], now: back.addingTimeInterval(100))
+        #expect(!awake13, "the cap restarts at the new time, not a day later")
+    }
+
+    @Test func endedSessionsAreForgotten() {
+        var policy = WakePolicy(blockedFor: 100)
+        _ = policy.shouldStayAwake([sessionView(.blocked)], now: start)
+        _ = policy.shouldStayAwake([], now: start.addingTimeInterval(1))
+        let awake14 = policy.shouldStayAwake([sessionView(.blocked)], now: start.addingTimeInterval(500))
+        #expect(awake14, "a returning ID starts fresh")
+    }
+}

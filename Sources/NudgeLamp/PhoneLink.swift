@@ -17,6 +17,14 @@ final class PhoneLink: NSObject {
     private var claudeSetup: ClaudeSettings.PresenceSetup = .missing
     private weak var submenuDelegate: NSMenuDelegate?
     private let defaults = UserDefaults.standard
+    private let sleepGuard = SleepGuard()
+    private var wakePolicy = WakePolicy()
+
+    /// On by default: without it the Mac can idle-sleep before a push goes out.
+    private var keepAwake: Bool {
+        get { defaults.object(forKey: "phone.keepAwake") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "phone.keepAwake") }
+    }
 
     private let engine: PhoneEngine
 
@@ -100,6 +108,7 @@ final class PhoneLink: NSObject {
     func shutdown() {
         stopping = true
         engine.shutdown()
+        sleepGuard.set(false)
     }
 
     /// If the main thread stops ticking (a hung Apple Event, a deadlock), nobody would update
@@ -197,6 +206,8 @@ final class PhoneLink: NSObject {
     /// Sends a push if one is due. Runs once a tick, after the session views update.
     func pushIfDue(_ views: [SessionView], now: Date = Date()) {
         engine.pushIfDue(views, now: now)
+        let awake = wakePolicy.shouldStayAwake(views, now: now)
+        sleepGuard.set(keepAwake && awake)
     }
 
     // MARK: Menu
@@ -239,7 +250,17 @@ final class PhoneLink: NSObject {
             menu.addItem(line)
         }
 
+        if claudeSetup == .ready && config == nil {
+            let hint = NSMenuItem(title: "Prompts in the first minutes after you leave reach the phone only through ntfy", action: nil, keyEquivalent: "")
+            hint.isEnabled = false
+            menu.addItem(hint)
+        }
+
         menu.addItem(.separator())
+        let awake = toggle("Keep Mac Awake While Claude Works or Waits", keepAwake, #selector(toggleKeepAwake))
+        awake.toolTip = "A sleeping Mac cannot push. Holds off idle sleep while a session works, and up to 30 minutes while one waits. The display can still sleep; closing the lid still sleeps the Mac."
+        awake.subtitle = sleepGuard.holding ? "Holding the Mac awake now" : nil
+        menu.addItem(awake)
         menu.addItem(choiceMenu("Away After No Input For", Self.awayChoices, current: options.awayAfter, #selector(chooseAway(_:))))
 
         item.submenu = menu
@@ -334,6 +355,11 @@ final class PhoneLink: NSObject {
     }
 
     @objc private func toggleNames() { update { $0.includeNames.toggle() } }
+
+    @objc private func toggleKeepAwake() {
+        keepAwake.toggle()
+        if !keepAwake { sleepGuard.set(false) }
+    }
 
     @objc private func toggleFinished() { update { $0.includeFinished.toggle() } }
 
