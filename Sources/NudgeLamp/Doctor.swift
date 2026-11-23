@@ -93,7 +93,7 @@ enum Doctor {
         ] + ScriptableTerminal.allCases.map { ("\($0.name) control", control(of: $0).label) } + [
             ("Notifications", await notifications().label),
             ("Open at login", loginItem),
-        ]
+        ] + PhoneLink.doctorRows()
         for (name, value) in rows {
             print(name.padding(toLength: 18, withPad: " ", startingAt: 0) + value)
         }

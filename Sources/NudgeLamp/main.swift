@@ -14,6 +14,55 @@ func flagValue(_ flag: String) -> String? {
     return CommandLine.arguments[next]
 }
 
+// `NudgeLamp --presence-guard <pid>` is started by the app itself. It waits for that process
+// to exit, however it exits (a force quit included), then removes the presence file. It only
+// ever guards its own parent and only ever touches Nudge Lamp's fixed marker path.
+if let value = flagValue("--presence-guard") {
+    let watcher = PresenceGuard(url: PresenceMarker.defaultURL)
+    guard let pid = pid_t(value), pid > 1 else { exit(2) }
+    if getppid() != pid {
+        // Either the app died before this process got going (it was reparented to launchd),
+        // in which case the file must go now, or someone ran the flag by hand for another
+        // process, which is refused without touching anything.
+        if getppid() == 1 && PresenceGuard.isGone(pid) {
+            try? SecureFile.remove(watcher.url)
+            exit(0)
+        }
+        FileHandle.standardError.write(Data("--presence-guard only watches its own parent\n".utf8))
+        exit(2)
+    }
+    let source = watcher.watchExit(of: pid, queue: .main) { exit(0) }
+    withExtendedLifetime(source) { dispatchMain() }
+}
+
+// `NudgeLamp --presence-sweep` is run by launchd while the presence file exists (see
+// PresenceSweep). It clears a file with no live Nudge Lamp behind it, or waits for the owner
+// to exit. When the file goes away it exits too, and launchd starts it again if the file returns.
+if CommandLine.arguments.contains("--presence-sweep") {
+    let url = PresenceMarker.defaultURL
+    let exists = SecureFile.exists(url)
+    let decision = PresenceSweep.decide(
+        exists: exists,
+        contents: exists ? try? SecureFile.readPrivate(url, limit: 64) : nil,
+        isNudgeLamp: PresenceSweep.isNudgeLamp
+    )
+    switch decision {
+    case .nothing:
+        exit(0)
+    case .remove:
+        try? SecureFile.remove(url)
+        exit(0)
+    case .watch(let pid):
+        let source = PresenceGuard(url: url).watchExit(of: pid, queue: .main) { exit(0) }
+        // The app removes the file itself whenever you leave. Then there is nothing to guard.
+        let poll = DispatchSource.makeTimerSource(queue: .main)
+        poll.schedule(deadline: .now() + 5, repeating: 5, leeway: .seconds(1))
+        poll.setEventHandler { if !SecureFile.exists(url) { exit(0) } }
+        poll.resume()
+        withExtendedLifetime((source, poll)) { dispatchMain() }
+    }
+}
+
 // `NudgeLamp --print` lists sessions once and exits. Handy for checking what the lamp sees.
 if CommandLine.arguments.contains("--print") {
     guard let claude = ClaudeAgents.locate() else {

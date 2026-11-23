@@ -41,7 +41,12 @@ enum ScriptableTerminal: CaseIterable {
         }
     )
 
+    /// A hung terminal would otherwise hold the main thread for AppleScript's default two minutes.
     private var focusSource: String {
+        "with timeout of 2 seconds\n\(focusStatement)\nend timeout"
+    }
+
+    private var focusStatement: String {
         switch self {
         case .iTerm2:
             "tell application id \"\(bundleID)\" to get tty of current session of current window"

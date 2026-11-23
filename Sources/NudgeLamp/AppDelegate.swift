@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let menu = NSMenu()
     private let notifier = Notifier()
     private let source = SessionSource()
+    private let phone = PhoneLink()
     private var tracker = Tracker()
     private var views: [SessionView] = []
     private var timer: Timer?
@@ -97,7 +98,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// the menu. The critter heads out once this is `wanderDelay` old.
     private var quietSince = Date()
     private var lastSummary: (state: LampState, count: Int)?
-    private var screensAsleep = false
     /// `--wander` walks after a few seconds of quiet with short rests, for trying it out.
     private static let demoWalk = CommandLine.arguments.contains("--wander")
     private static let wanderDelay: TimeInterval = demoWalk ? 3 : 30
@@ -113,17 +113,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         notifier.onClick = { [weak self] pid in self?.reveal(pid: pid) }
         walker.onClick = { [weak self] in self?.walkerClicked() }
-        let workspace = NSWorkspace.shared.notificationCenter
-        for (name, asleep) in [
-            (NSWorkspace.screensDidSleepNotification, true),
-            (NSWorkspace.sessionDidResignActiveNotification, true),
-            (NSWorkspace.screensDidWakeNotification, false),
-            (NSWorkspace.sessionDidBecomeActiveNotification, false),
-        ] {
-            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.screensAsleep = asleep }
-            }
+        // Lock and sleep act at once, so the presence file is gone before the Mac sleeps.
+        phone.presence.onChange = { [weak self] in
+            self?.phone.applyPresence()
+            self?.refresh()
         }
+        phone.start()
         source.onUpdate = { [weak self] in self?.refresh() }
         notifier.setUp()
         refreshNotificationPermission()
@@ -151,6 +146,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         RunLoop.main.add(animationTimer, forMode: .common)
         self.animationTimer = animationTimer
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        phone.shutdown()
     }
 
     /// Advances the critter one frame, in its slot or out on a walk.
@@ -236,7 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func mayWander(on screen: NSScreen) -> Bool {
-        guard wanderOn, !screensAsleep, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+        guard wanderOn, !phone.presence.asleep, !phone.presence.screenLocked, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             return false
         }
         // An auto-hiding menu bar is usually out of sight, so there is nothing to walk on.
@@ -261,6 +260,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Polling
 
     private func refresh() {
+        // First, so a slow Apple Event below can never hold up removing the presence file.
+        phone.applyPresence()
         source.poll()
         let records = source.records
         let before = Set(views.filter(\.state.needsYou).map(\.record.sessionId))
@@ -279,6 +280,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let update = tracker.update(records, now: Date(), focused: focused)
         views = update.views
         announce(update.events)
+
+        phone.pushIfDue(views)
 
         let after = Set(views.filter(\.state.needsYou).map(\.record.sessionId))
         notifier.clear(sessionIds: Array(before.subtracting(after)))
@@ -402,6 +405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menuIsOpen = true
         quietSince = Date()
         refreshNotificationPermission()
+        phone.reload()
     }
 
     private func refreshNotificationPermission() {
@@ -515,6 +519,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         test.toolTip = "Plays the waiting sound and shows a sample banner"
         menu.addItem(test)
         menu.addItem(toggleItem("Show Banners", on: bannersOn, #selector(toggleBanners)))
+        menu.addItem(phone.menuItem(delegate: self))
         menu.addItem(toggleItem("Animated Critter", on: characterOn, #selector(toggleCharacter)))
         menu.addItem(sizeMenu())
         let wander = toggleItem("Walk When Idle", on: wanderOn, #selector(toggleWander))

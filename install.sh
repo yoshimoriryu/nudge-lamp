@@ -46,8 +46,16 @@ if [[ "$mode" == "uninstall" ]]; then
   if [[ -x "$DEST/$APP_NAME/Contents/MacOS/NudgeLamp" ]]; then
     "$DEST/$APP_NAME/Contents/MacOS/NudgeLamp" --unregister-login-item || true
   fi
+  # The presence sweeper's launchd job, the presence file, the ntfy settings and the keychain items.
+  sweeper="io.github.yoshimoriryu.nudgelamp.presence-sweep"
+  launchctl bootout "gui/$(id -u)/$sweeper" 2>/dev/null || true
+  rm -f "$HOME/Library/LaunchAgents/$sweeper.plist"
+  rm -rf "$HOME/Library/Application Support/NudgeLamp"
+  for account in topic token; do
+    security delete-generic-password -s io.github.yoshimoriryu.nudgelamp.ntfy -a "$account" >/dev/null 2>&1 || true
+  done
   rm -rf "$DEST/$APP_NAME"
-  say "Removed $DEST/$APP_NAME"
+  say "Removed $DEST/$APP_NAME and its settings"
   exit 0
 fi
 
