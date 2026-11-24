@@ -20,8 +20,16 @@ run: app
 	open "build/$(APP_NAME)"
 
 # Launched through `open` so macOS reports the app's own permissions, not the terminal's.
+# Without a terminal (CI, editors, agents) `tty` prints "not a tty", so write to a private
+# temp file instead and print it, rather than creating a stray file named after that text.
 doctor: app
-	open -n -W --stdout "$$(tty)" "build/$(APP_NAME)" --args --doctor
+	@if tty -s; then \
+		open -n -W --stdout "$$(tty)" "build/$(APP_NAME)" --args --doctor; \
+	else \
+		out="$$(mktemp -t nudgelamp-doctor)" && \
+		open -n -W --stdout "$$out" "build/$(APP_NAME)" --args --doctor; \
+		status=$$?; cat "$$out"; rm -f "$$out"; exit $$status; \
+	fi
 
 # Builds a universal app, zips it and publishes it as a GitHub release for install.sh.
 release:

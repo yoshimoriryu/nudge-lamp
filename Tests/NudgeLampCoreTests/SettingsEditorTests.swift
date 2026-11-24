@@ -215,6 +215,15 @@ private func object(_ text: String) -> NSDictionary {
         #expect(saved.lastPathComponent == "settings.json.nudgelamp-backup")
     }
 
+    @Test func createsAMissingFileOwnerOnly() throws {
+        let scratch = try Scratch()
+        let url = scratch.file("settings.json")
+        let backup = try SettingsEditor.edit(url) { text throws(SettingsEditor.Failure) in try SettingsEditor.applying(setup, to: text) }
+        #expect(backup == nil, "there was nothing to back up")
+        #expect(scratch.mode(url) == 0o600, "env may later hold tokens, so a new file is owner-only")
+        #expect(object(try String(contentsOf: url, encoding: .utf8))["env"] != nil)
+    }
+
     @Test(arguments: [0o600, 0o640, 0o644] as [mode_t])
     func keepsWhateverModeTheFileHad(mode: mode_t) throws {
         let scratch = try Scratch()

@@ -66,9 +66,11 @@ enum ScriptableTerminal: CaseIterable {
     }
 
     /// Brings the window, tab and split pane that own `tty` to the front.
-    /// `tty` comes from devname(3), so it never contains a quote.
+    /// `tty` is spliced into AppleScript source, so anything but a plain device path is refused
+    /// instead of trusting devname(3) never to return a quote.
     @discardableResult
     func reveal(tty: String) -> Bool {
+        guard ProcessLookup.isPlainTTYPath(tty) else { return false }
         let body: String
         switch self {
         case .iTerm2:

@@ -310,7 +310,9 @@ public enum SettingsEditor {
         let real = url.resolvingSymlinksInPath()
         let exists = SecureFile.exists(real)
         let original: Data
-        var mode: mode_t = 0o644
+        // A new file is owner-only: settings.json often ends up holding tokens under "env".
+        // An existing file keeps whatever mode it had.
+        var mode: mode_t = 0o600
         if exists {
             do {
                 original = try SecureFile.readRegular(real, limit: 1 << 20)

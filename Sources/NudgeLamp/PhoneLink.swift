@@ -562,13 +562,23 @@ final class PhoneLink: NSObject {
         }
     }
 
+    /// How long a copied secret stays on the clipboard. Long enough to paste it on the iPhone.
+    static let secretClipboardLifetime: TimeInterval = 120
+
     /// Marks the clipboard entry as concealed, which clipboard managers that follow the
-    /// nspasteboard.org convention take as "do not keep in history".
+    /// nspasteboard.org convention take as "do not keep in history". The clipboard is readable
+    /// by every app, so the secret is wiped after `secretClipboardLifetime`, unless something
+    /// else was copied meanwhile.
     private func copySecret(_ value: String) {
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(value, forType: .string)
         board.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        let copied = board.changeCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.secretClipboardLifetime) {
+            let board = NSPasteboard.general
+            if board.changeCount == copied { board.clearContents() }
+        }
     }
 
     // MARK: Doctor

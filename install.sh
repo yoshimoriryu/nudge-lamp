@@ -64,8 +64,14 @@ trap 'rm -rf "$work"' EXIT
 
 if [[ "$mode" == "release" ]]; then
   say "Downloading the latest release"
-  if curl -fsL "$ZIP_URL" -o "$work/NudgeLamp.zip"; then
-    ditto -x -k "$work/NudgeLamp.zip" "$work"
+  # Only https, also for every redirect GitHub answers with, so nothing can downgrade the download.
+  # A test URL set through NUDGE_LAMP_ZIP_URL may be file://.
+  proto=(--proto '=https' --proto-redir '=https' --tlsv1.2)
+  [[ -n "${NUDGE_LAMP_ZIP_URL:-}" ]] && proto=()
+  if curl -fsL "${proto[@]+"${proto[@]}"}" "$ZIP_URL" -o "$work/NudgeLamp.zip"; then
+    mkdir "$work/unzipped"
+    ditto -x -k "$work/NudgeLamp.zip" "$work/unzipped"
+    [[ -e "$work/unzipped/$APP_NAME" ]] && mv "$work/unzipped/$APP_NAME" "$work/$APP_NAME"
   else
     say "Download failed, building from source instead"
     mode=source
@@ -86,7 +92,15 @@ if [[ "$mode" == "source" ]]; then
   ditto "$src/build/$APP_NAME" "$work/$APP_NAME"
 fi
 
-[[ -d "$work/$APP_NAME" ]] || die "no $APP_NAME was produced"
+[[ -d "$work/$APP_NAME" && ! -L "$work/$APP_NAME" ]] || die "no $APP_NAME was produced"
+
+# Refuse a damaged or swapped bundle: it must be Nudge Lamp, its signature must cover every file,
+# and its executable must be a regular file inside the bundle, not a link to somewhere else.
+bundle_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$work/$APP_NAME/Contents/Info.plist" 2>/dev/null || true)"
+[[ "$bundle_id" == "io.github.yoshimoriryu.nudgelamp" ]] || die "$APP_NAME is not Nudge Lamp (bundle id '$bundle_id')"
+exe="$work/$APP_NAME/Contents/MacOS/NudgeLamp"
+[[ -f "$exe" && ! -L "$exe" ]] || die "$APP_NAME has no NudgeLamp executable"
+codesign --verify --strict --deep "$work/$APP_NAME" 2>/dev/null || die "$APP_NAME failed its code signature check"
 
 quit_running
 mkdir -p "$DEST"
