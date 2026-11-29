@@ -26,8 +26,22 @@ public struct TerminalRule: Codable, Equatable, Sendable {
 public enum TerminalRules {
     public static let builtIn = [
         // Rex runs shells under a background server, so the parent-process walk never finds Rex.app.
-        TerminalRule(name: "Rex", env: "REX_BLOCK", reveal: ["rex", "focus", "{env:REX_BLOCK}"], app: "com.superlogical.rex"),
+        TerminalRule(name: "Rex", env: "REX_BLOCK", reveal: ["rex", "do", "-e", rexReveal], app: "com.superlogical.rex"),
     ]
+
+    /// Focuses the pane, which switches its tab, then asks each Rex Mac app to show the pane's
+    /// session. That second step needs Remote Control on in Rex's settings; without it the app
+    /// refuses and the pane is still focused.
+    static let rexReveal = """
+        rex.call("session.focus_block", {session_id = rex.session_id, block_id = rex.block_id})
+        pcall(function()
+          for _, c in ipairs(rex.call("client.list").clients) do
+            if c.info and c.info.kind == "app" and c.info.platform == "macos" and c.connection_state == "connected" then
+              pcall(rex.call, "client.perform", {client_id = c.client_id, action = "session.select", args = {session_id = rex.session_id}})
+            end
+          end
+        end)
+        """
 
     public static let userFile = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".config/nudge-lamp/terminals.json")
