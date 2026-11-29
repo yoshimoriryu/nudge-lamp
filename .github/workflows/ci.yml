@@ -1,8 +1,10 @@
 name: CI
 
+# Every push to any branch. Pull requests add a run only when they come from a fork, since a
+# branch in this repo was already tested by its push.
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
 
 permissions:
@@ -10,6 +12,7 @@ permissions:
 
 jobs:
   test:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
