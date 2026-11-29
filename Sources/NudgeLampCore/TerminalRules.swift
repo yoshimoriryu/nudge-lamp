@@ -29,15 +29,17 @@ public enum TerminalRules {
         TerminalRule(name: "Rex", env: "REX_BLOCK", reveal: ["rex", "do", "-e", rexReveal], app: "com.superlogical.rex"),
     ]
 
-    /// Focuses the pane, which switches its tab, then asks each Rex Mac app to show the pane's
-    /// session. That second step needs Remote Control on in Rex's settings; without it the app
-    /// refuses and the pane is still focused.
+    /// Focuses the pane, which makes its tab the session's active one, then asks each Rex Mac app
+    /// to show that session and tab. The app keeps its own idea of which tab is showing, so the tab
+    /// is passed explicitly. That second step needs Remote Control on in Rex's settings; without it
+    /// the app refuses and the pane is still focused.
     static let rexReveal = """
         rex.call("session.focus_block", {session_id = rex.session_id, block_id = rex.block_id})
         pcall(function()
+          local tab = rex.call("session.view", {session_id = rex.session_id}).active_window_id
           for _, c in ipairs(rex.call("client.list").clients) do
             if c.info and c.info.kind == "app" and c.info.platform == "macos" and c.connection_state == "connected" then
-              pcall(rex.call, "client.perform", {client_id = c.client_id, action = "session.select", args = {session_id = rex.session_id}})
+              pcall(rex.call, "client.perform", {client_id = c.client_id, action = "session.select", args = {session_id = rex.session_id, window_id = tab}})
             end
           end
         end)
