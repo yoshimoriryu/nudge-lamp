@@ -21,7 +21,12 @@ cp "$BIN" "$APP/Contents/MacOS/NudgeLamp"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
 # Ad-hoc signature. Banners and the Automation prompt need a signed bundle.
+# The hardened runtime stops other programs from injecting code into Nudge Lamp (for example
+# through DYLD_INSERT_LIBRARIES) or attaching a debugger, and so borrowing its permission to
+# control your terminal or its access to the ntfy secrets in the keychain.
 # The linker already signs arm64 binaries, so silence the "replacing existing signature" note.
-codesign --force --sign - "$APP" 2>/dev/null
+codesign --force --sign - --options runtime \
+  --entitlements Resources/NudgeLamp.entitlements "$APP" 2>/dev/null
+codesign --verify --strict "$APP"
 
 echo "Built $APP ($(lipo -archs "$APP/Contents/MacOS/NudgeLamp"))"

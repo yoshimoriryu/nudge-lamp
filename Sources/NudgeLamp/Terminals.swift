@@ -34,14 +34,12 @@ enum ScriptableTerminal: CaseIterable {
         ScriptableTerminal(bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
     }
 
-    // Compiled once, because the focus check can run every second.
-    private static let focusScripts: [ScriptableTerminal: NSAppleScript] = Dictionary(
-        uniqueKeysWithValues: allCases.compactMap { terminal in
-            NSAppleScript(source: terminal.focusSource).map { (terminal, $0) }
-        }
-    )
-
+    /// A hung terminal would otherwise hold the main thread for AppleScript's default two minutes.
     private var focusSource: String {
+        "with timeout of 2 seconds\n\(focusStatement)\nend timeout"
+    }
+
+    private var focusStatement: String {
         switch self {
         case .iTerm2:
             "tell application id \"\(bundleID)\" to get tty of current session of current window"
@@ -54,16 +52,15 @@ enum ScriptableTerminal: CaseIterable {
 
     /// The tty of the tab the user is looking at in this terminal.
     func focusedTTY() -> String? {
-        guard let script = Self.focusScripts[self] else { return nil }
-        var error: NSDictionary?
-        let result = script.executeAndReturnError(&error)
-        return error == nil ? result.stringValue : nil
+        Terminals.osascript(focusSource)
     }
 
     /// Brings the window, tab and split pane that own `tty` to the front.
-    /// `tty` comes from devname(3), so it never contains a quote.
+    /// `tty` is spliced into AppleScript source, so anything but a plain device path is refused
+    /// instead of trusting devname(3) never to return a quote.
     @discardableResult
     func reveal(tty: String) -> Bool {
+        guard ProcessLookup.isPlainTTYPath(tty) else { return false }
         let body: String
         switch self {
         case .iTerm2:
@@ -106,10 +103,8 @@ enum ScriptableTerminal: CaseIterable {
                 end repeat
                 """
         }
-        let source = "tell application id \"\(bundleID)\"\n\(body)\nend tell\nreturn false"
-        var error: NSDictionary?
-        let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
-        return error == nil && (result?.booleanValue ?? false)
+        let source = "with timeout of 2 seconds\ntell application id \"\(bundleID)\"\n\(body)\nend tell\nend timeout\nreturn false"
+        return Terminals.osascript(source) == "true"
     }
 }
 
@@ -129,13 +124,32 @@ enum Terminals {
         return nil
     }
 
-    /// Jumps to a session: the exact tab in iTerm2, Terminal or Ghostty, or the owning app
-    /// anywhere else. Returns a short description of what happened, for `--reveal`.
+    /// Jumps to a session: the exact pane through a terminal rule (Rex, or the user's own rules),
+    /// the exact tab in iTerm2, Terminal or Ghostty, or the owning app anywhere else.
+    /// Returns a short description of what happened, for `--reveal`.
     @MainActor
     @discardableResult
     static func reveal(pid: Int32) -> String {
         let app = owningApp(of: pid)
-        if let tty = ProcessLookup.tty(of: pid),
+        let tty = ProcessLookup.tty(of: pid)
+        if let env = ProcessEnvironment.read(pid: pid),
+           let rule = TerminalRules.match(
+               (try? TerminalRules.load()) ?? TerminalRules.builtIn, env: env, owningApp: app?.bundleIdentifier
+           ) {
+            // App first: Rex.app re-selects the tab it was showing when it becomes active, which
+            // would undo a pane switch made before.
+            let ruleApp = rule.app.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
+            if let target = ruleApp ?? app {
+                target.activate()
+                let deadline = Date().addingTimeInterval(1)
+                while !target.isActive, Date() < deadline {
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+                }
+            }
+            let ran = TerminalRules.command(rule, env: env, tty: tty).flatMap { run($0, env: env) } != nil
+            return ran ? "focused the session's pane in \(rule.name)" : "\(rule.name) reveal command failed"
+        }
+        if let tty,
            let terminal = ScriptableTerminal(bundleID: app?.bundleIdentifier),
            terminal.reveal(tty: tty) {
             return "focused the \(tty) tab in \(terminal.name)"
@@ -143,5 +157,34 @@ enum Terminals {
         guard let app else { return "no terminal app found for pid \(pid)" }
         app.activate()
         return "brought \(app.localizedName ?? app.bundleIdentifier ?? "the app") to the front"
+    }
+
+    /// Runs AppleScript in a separate process. Compiling it in the app would load the scripting
+    /// runtime into Nudge Lamp for good, about 13 MB, for a check that runs now and then.
+    static func osascript(_ source: String) -> String? {
+        run(["/usr/bin/osascript", "-e", source])
+    }
+
+    /// Runs a command, by default with Nudge Lamp's environment, and returns its output without
+    /// the trailing newline, or nil if it failed. Gives up after 3 seconds.
+    private static func run(_ argv: [String], env: [String: String]? = nil) -> String? {
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: argv[0])
+        process.arguments = Array(argv.dropFirst())
+        if let env { process.environment = env }
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let deadline = Date().addingTimeInterval(3)
+        while process.isRunning, Date() < deadline { usleep(5_000) }
+        guard !process.isRunning else {
+            process.terminate()
+            return nil
+        }
+        guard process.terminationStatus == 0 else { return nil }
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        return text.hasSuffix("\n") ? String(text.dropLast()) : text
     }
 }

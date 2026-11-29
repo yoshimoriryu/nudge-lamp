@@ -71,6 +71,15 @@ enum Doctor {
         }
     }
 
+    /// The rules in use. A broken terminals.json is ignored when revealing, so this is where it shows.
+    private static var terminalRules: String {
+        do {
+            return try TerminalRules.load().map(\.name).joined(separator: ", ")
+        } catch {
+            return "\(TerminalRules.userFile.path) ignored: \(error)"
+        }
+    }
+
     /// Prints a setup report. Launch through `open` so macOS checks the app's own permissions,
     /// not the terminal's: `open -n -W --stdout $(tty) "Nudge Lamp.app" --args --doctor`
     static func printReport() async {
@@ -91,9 +100,10 @@ enum Doctor {
             ("Claude Code CLI", claude?.path ?? "not found"),
             ("Sessions", sessions),
         ] + ScriptableTerminal.allCases.map { ("\($0.name) control", control(of: $0).label) } + [
+            ("Terminal rules", terminalRules),
             ("Notifications", await notifications().label),
             ("Open at login", loginItem),
-        ]
+        ] + PhoneLink.doctorRows()
         for (name, value) in rows {
             print(name.padding(toLength: 18, withPad: " ", startingAt: 0) + value)
         }

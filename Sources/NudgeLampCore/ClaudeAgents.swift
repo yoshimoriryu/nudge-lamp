@@ -127,6 +127,19 @@ public enum ProcessLookup {
         return "/dev/" + String(cString: name)
     }
 
+    /// Whether `path` looks like a terminal device such as "/dev/ttys003": "/dev/" and then
+    /// only ASCII letters and digits. Anything else could break out of a quoted AppleScript string.
+    public static func isPlainTTYPath(_ path: String) -> Bool {
+        let prefix = "/dev/tty"
+        guard path.hasPrefix(prefix), path.utf8.count <= 32 else { return false }
+        let rest = path.utf8.dropFirst(prefix.utf8.count)
+        return !rest.isEmpty && rest.allSatisfy { byte in
+            (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte)
+                || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte)
+                || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
+        }
+    }
+
     /// The parent process ID, or nil when the process is gone.
     public static func parent(of pid: Int32) -> Int32? {
         kinfo(pid)?.kp_eproc.e_ppid
