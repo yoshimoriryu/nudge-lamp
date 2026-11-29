@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - name: Unit tests
+        run: make test
+      - name: Build the app
+        run: make app
+      # The runner has no Claude Code sessions, so this measures the idle app: a check that a
+      # change did not add a busy loop or a big allocation, not a measure of real use.
+      - name: CPU and memory budget
+        run: ./scripts/resource-check.sh

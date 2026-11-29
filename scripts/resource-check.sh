@@ -28,7 +28,8 @@ stop_all() {
 }
 restore() {
   stop_all
-  [[ -n "$previous" ]] && open "$previous"
+  # An `&&` here would make the script exit 1 when nothing was running before, as on CI.
+  if [[ -n "$previous" ]]; then open "$previous"; fi
 }
 
 stop_all
