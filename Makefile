@@ -1,13 +1,18 @@
 APP_NAME := Nudge Lamp.app
 VERSION := $(shell /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)
 
-.PHONY: app test install uninstall run doctor release clean
+.PHONY: app test resources install uninstall run doctor release clean
 
 app:
 	./scripts/build-app.sh
 
 test:
 	swift test
+
+# Runs the built app for a minute and fails if it is over its CPU or memory budget.
+# See scripts/resource-check.sh for the budgets and how to change them.
+resources: app
+	./scripts/resource-check.sh
 
 install:
 	./install.sh --from-source
@@ -32,7 +37,7 @@ doctor: app
 	fi
 
 # Builds a universal app, zips it and publishes it as a GitHub release for install.sh.
-release:
+release: test resources
 	UNIVERSAL=1 ./scripts/build-app.sh
 	rm -f build/NudgeLamp.zip
 	ditto -c -k --norsrc --noextattr --noacl --keepParent "build/$(APP_NAME)" build/NudgeLamp.zip

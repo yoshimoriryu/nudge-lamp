@@ -34,13 +34,6 @@ enum ScriptableTerminal: CaseIterable {
         ScriptableTerminal(bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
     }
 
-    // Compiled once, because the focus check can run every second.
-    private static let focusScripts: [ScriptableTerminal: NSAppleScript] = Dictionary(
-        uniqueKeysWithValues: allCases.compactMap { terminal in
-            NSAppleScript(source: terminal.focusSource).map { (terminal, $0) }
-        }
-    )
-
     /// A hung terminal would otherwise hold the main thread for AppleScript's default two minutes.
     private var focusSource: String {
         "with timeout of 2 seconds\n\(focusStatement)\nend timeout"
@@ -59,10 +52,7 @@ enum ScriptableTerminal: CaseIterable {
 
     /// The tty of the tab the user is looking at in this terminal.
     func focusedTTY() -> String? {
-        guard let script = Self.focusScripts[self] else { return nil }
-        var error: NSDictionary?
-        let result = script.executeAndReturnError(&error)
-        return error == nil ? result.stringValue : nil
+        Terminals.osascript(focusSource)
     }
 
     /// Brings the window, tab and split pane that own `tty` to the front.
@@ -113,10 +103,8 @@ enum ScriptableTerminal: CaseIterable {
                 end repeat
                 """
         }
-        let source = "tell application id \"\(bundleID)\"\n\(body)\nend tell\nreturn false"
-        var error: NSDictionary?
-        let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
-        return error == nil && (result?.booleanValue ?? false)
+        let source = "with timeout of 2 seconds\ntell application id \"\(bundleID)\"\n\(body)\nend tell\nend timeout\nreturn false"
+        return Terminals.osascript(source) == "true"
     }
 }
 
@@ -158,7 +146,7 @@ enum Terminals {
                     RunLoop.current.run(until: Date().addingTimeInterval(0.02))
                 }
             }
-            let ran = TerminalRules.command(rule, env: env, tty: tty).map { run($0, env: env) } ?? false
+            let ran = TerminalRules.command(rule, env: env, tty: tty).flatMap { run($0, env: env) } != nil
             return ran ? "focused the session's pane in \(rule.name)" : "\(rule.name) reveal command failed"
         }
         if let tty,
@@ -171,23 +159,32 @@ enum Terminals {
         return "brought \(app.localizedName ?? app.bundleIdentifier ?? "the app") to the front"
     }
 
-    /// Runs a rule's command with the session's environment, so the terminal's CLI finds its
-    /// server the same way it would inside that pane. Gives up after 2 seconds.
-    private static func run(_ argv: [String], env: [String: String]) -> Bool {
+    /// Runs AppleScript in a separate process. Compiling it in the app would load the scripting
+    /// runtime into Nudge Lamp for good, about 13 MB, for a check that runs now and then.
+    static func osascript(_ source: String) -> String? {
+        run(["/usr/bin/osascript", "-e", source])
+    }
+
+    /// Runs a command, by default with Nudge Lamp's environment, and returns its output without
+    /// the trailing newline, or nil if it failed. Gives up after 3 seconds.
+    private static func run(_ argv: [String], env: [String: String]? = nil) -> String? {
         let process = Process()
+        let output = Pipe()
         process.executableURL = URL(fileURLWithPath: argv[0])
         process.arguments = Array(argv.dropFirst())
-        process.environment = env
+        if let env { process.environment = env }
         process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
+        process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return false }
-        let deadline = Date().addingTimeInterval(2)
-        while process.isRunning, Date() < deadline { usleep(10_000) }
+        guard (try? process.run()) != nil else { return nil }
+        let deadline = Date().addingTimeInterval(3)
+        while process.isRunning, Date() < deadline { usleep(5_000) }
         guard !process.isRunning else {
             process.terminate()
-            return false
+            return nil
         }
-        return process.terminationStatus == 0
+        guard process.terminationStatus == 0 else { return nil }
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        return text.hasSuffix("\n") ? String(text.dropLast()) : text
     }
 }
