@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nudge Lamp: know when Claude Code needs you (macOS menu bar)</title>
+<meta name="description" content="Free macOS menu bar light for Claude Code. Get notified when a session needs permission, asks a question or finishes, and jump straight to its tab in iTerm2, Terminal, Ghostty or Rex. Optional phone pushes.">
+<link rel="canonical" href="https://yoshimoriryu.github.io/nudge-lamp/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Nudge Lamp: know when Claude Code needs you">
+<meta property="og:description" content="A macOS menu bar light bulb that tells you which Claude Code session is waiting, and takes you there.">
+<meta property="og:url" content="https://yoshimoriryu.github.io/nudge-lamp/">
+<meta property="og:image" content="https://yoshimoriryu.github.io/nudge-lamp/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Nudge Lamp",
+  "operatingSystem": "macOS 15 or later",
+  "applicationCategory": "DeveloperApplication",
+  "description": "macOS menu bar light that notifies you when a Claude Code session needs input or finishes, and jumps to its terminal tab.",
+  "url": "https://yoshimoriryu.github.io/nudge-lamp/",
+  "downloadUrl": "https://github.com/yoshimoriryu/nudge-lamp/releases/latest",
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    { "@type": "Question", "name": "How do I get notified when Claude Code needs permission?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Install Nudge Lamp. When a session stops at a permission prompt or asks a question, the menu bar bulb turns red, counts the waiting sessions, plays a sound and shows a banner. Click it to jump to the session." } },
+    { "@type": "Question", "name": "How do I know when Claude Code is done?",
+      "acceptedAnswer": { "@type": "Answer", "text": "When a session finishes its turn the bulb turns amber until you look at it. If you are already watching that tab in iTerm2, Terminal or Ghostty it stays quiet." } },
+    { "@type": "Question", "name": "Can I get a push on my phone when Claude Code is waiting?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. Nudge Lamp can push through ntfy when you are away from the Mac, and can mute the Claude app's own pushes while you are at the Mac." } },
+    { "@type": "Question", "name": "Which terminals does it support?",
+      "acceptedAnswer": { "@type": "Answer", "text": "iTerm2, Terminal, Ghostty and Rex open the exact tab or pane. Other terminals can be added with a one-line rule, or are brought to the front." } }
+  ]
+}
+</script>
+<style>
+  :root { --bg: #ffffff; --fg: #1d1d1f; --muted: #5f6368; --card: #f4f4f6; --code: #ececf0; --link: #0b62d6; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #18181b; --fg: #f2f2f3; --muted: #a1a1aa; --card: #232327; --code: #2c2c31; --link: #6aa8ff; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 16px 64px; }
+  h1 { font-size: 2.6rem; line-height: 1.15; margin: 0 0 12px; }
+  h2 { margin-top: 48px; }
+  h3 { margin: 24px 0 4px; font-size: 1.05rem; }
+  p.lead { font-size: 1.2rem; color: var(--muted); margin: 0 0 28px; }
+  img { max-width: 100%; height: auto; image-rendering: pixelated; border-radius: 10px; }
+  pre { background: var(--code); padding: 14px 16px; border-radius: 10px; overflow-x: auto; font-size: 14px; }
+  a { color: var(--link); }
+  .buttons a { display: inline-block; margin: 0 10px 10px 0; padding: 10px 18px; border-radius: 999px; background: var(--fg); color: var(--bg); text-decoration: none; font-weight: 600; }
+  .buttons a.secondary { background: var(--card); color: var(--fg); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border-radius: 12px; padding: 16px 18px; }
+  .card h3 { margin-top: 0; }
+  footer { margin-top: 56px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Know when Claude Code needs you</h1>
+  <p class="lead">Nudge Lamp is a free macOS menu bar light bulb for Claude Code. It tells you which session is waiting on a permission prompt, a question or a finished turn, and takes you straight to it.</p>
+  <p class="buttons">
+    <a href="https://github.com/yoshimoriryu/nudge-lamp/releases/latest">Download</a>
+    <a class="secondary" href="https://github.com/yoshimoriryu/nudge-lamp">View on GitHub</a>
+  </p>
+  <img src="showcase.gif" alt="The Nudge Lamp bulb in each mood: needs you, finished, working and idle" width="832" height="188">
+
+  <h2>Install</h2>
+  <pre><code>curl -fsSL https://raw.githubusercontent.com/yoshimoriryu/nudge-lamp/main/install.sh | bash</code></pre>
+  <p>Needs macOS 15 or later, on Apple silicon or Intel. Run it again to update.</p>
+
+  <h2>What it does</h2>
+  <div class="grid">
+    <div class="card"><h3>See who needs you</h3>The bulb turns red when a session waits on a permission prompt or a question, and amber when a turn finished. A number counts the waiting sessions.</div>
+    <div class="card"><h3>Jump to the session</h3>Click a session to open its exact tab or pane in iTerm2, Terminal, Ghostty or Rex. Other terminals take a one-line rule.</div>
+    <div class="card"><h3>Stays quiet while you watch</h3>No sound or banner for the iTerm2, Terminal or Ghostty tab you are already looking at.</div>
+    <div class="card"><h3>Pushes when you are away</h3>Optional pushes to your phone through ntfy, and muting the Claude app's own pushes while you are at the Mac.</div>
+    <div class="card"><h3>Light</h3>About 0.5% CPU and 13 MB of memory. Uses no tokens, and nothing leaves your Mac unless you turn on pushes.</div>
+    <div class="card"><h3>And it goes for walks</h3>When nothing happens for a while, the bulb unplugs itself and strolls along the menu bar.</div>
+  </div>
+  <p><img src="walk.gif" alt="The bulb hops out of its socket and walks along the menu bar" loading="lazy"></p>
+
+  <h2>FAQ</h2>
+  <h3>How do I get notified when Claude Code needs permission?</h3>
+  <p>Install Nudge Lamp. When a session stops at a permission prompt or asks a question, the bulb turns red, counts the waiting sessions, plays a sound and shows a banner. Click the banner or the session in the menu to go to it.</p>
+  <h3>How do I know when Claude Code is done?</h3>
+  <p>When a session finishes its turn, the bulb turns amber until you look at that session.</p>
+  <h3>Can I get a push on my phone when Claude Code is waiting?</h3>
+  <p>Yes, through <a href="https://ntfy.sh">ntfy</a>, only while you are away from the Mac. Setup is a few clicks under Phone in the menu.</p>
+  <h3>I run many Claude Code sessions in parallel. Which one needs me?</h3>
+  <p>The menu lists every session with its state, and clicking one opens its terminal tab or pane.</p>
+  <h3>Does it read my code?</h3>
+  <p>No. It only reads session status from <code>claude agents --json</code> on your Mac.</p>
+
+  <footer>MIT licensed. Nudge Lamp is an independent project, not affiliated with or endorsed by Anthropic. <a href="https://github.com/yoshimoriryu/nudge-lamp">Source on GitHub</a>.</footer>
+</main>
+</body>
+</html>

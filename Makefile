@@ -36,14 +36,17 @@ doctor: app
 		status=$$?; cat "$$out"; rm -f "$$out"; exit $$status; \
 	fi
 
-# Builds a universal app, zips it and publishes it as a GitHub release for install.sh.
+# Builds a universal app, zips it, publishes it as a GitHub release for install.sh, and points
+# the Homebrew cask in yoshimoriryu/homebrew-tap at it.
 release: test resources
 	UNIVERSAL=1 ./scripts/build-app.sh
 	rm -f build/NudgeLamp.zip
 	ditto -c -k --norsrc --noextattr --noacl --keepParent "build/$(APP_NAME)" build/NudgeLamp.zip
 	gh release create "v$(VERSION)" build/NudgeLamp.zip \
 		--title "Nudge Lamp $(VERSION)" \
+		--generate-notes \
 		--notes "Install or update with: curl -fsSL https://raw.githubusercontent.com/yoshimoriryu/nudge-lamp/main/install.sh | bash"
+	./scripts/update-cask.sh "$(VERSION)" build/NudgeLamp.zip --publish
 
 clean:
 	rm -rf .build build

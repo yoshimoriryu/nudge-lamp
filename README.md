@@ -2,7 +2,9 @@
 
 ![Nudge Lamp in each mood](docs/showcase.gif)
 
-A macOS menu bar light bulb that tells you when a Claude Code session needs you.
+A macOS menu bar light bulb that tells you when a Claude Code session needs you: a permission prompt, a question, or a finished turn. Run several Claude Code sessions at once, look away, and the bulb, a sound, a banner or a push to your phone tells you which one is waiting. Click it to jump straight to that session's terminal tab in iTerm2, Terminal, Ghostty or Rex.
+
+Free and open source. Uses about 0.5% CPU and 13 MB of memory, and uses no tokens. Website: [yoshimoriryu.github.io/nudge-lamp](https://yoshimoriryu.github.io/nudge-lamp/)
 
 ## What it shows
 
@@ -51,6 +53,16 @@ To teach Nudge Lamp another terminal, add a rule to `~/.config/nudge-lamp/termin
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yoshimoriryu/nudge-lamp/main/install.sh | bash
 ```
+
+Or with Homebrew:
+
+```sh
+brew tap yoshimoriryu/tap
+brew trust yoshimoriryu/tap
+brew install --cask nudge-lamp
+```
+
+Homebrew puts it in `/Applications` and does not start it. Open it once, then use System Settings > Privacy & Security > Open Anyway, since it is signed ad hoc and not notarized.
 
 Needs macOS 15 or later, on Apple silicon or Intel. Run the same command to update. Add `-s -- --uninstall` after `bash` to remove it, or `-s -- --no-login` to skip starting it at login.
 
@@ -136,9 +148,35 @@ Security notes:
 
 ## Notes
 
-- Uses very little CPU.
+- Uses about 0.5% CPU and 13 MB of memory. `make resources` checks this before every release.
 - Reads session state with `claude agents --json`, which runs on your Mac and uses no tokens.
 - Nothing leaves your Mac unless you set up ntfy pushes.
+
+## FAQ
+
+### How do I get notified when Claude Code needs permission?
+
+Install Nudge Lamp. When a session stops at a permission prompt or asks a question, the bulb turns red, shows how many sessions are waiting, plays a sound and shows a banner. Click the banner or the session in the menu to go to it.
+
+### How do I know when Claude Code is done?
+
+When a session finishes its turn, the bulb turns amber and stays that way until you look at that session. If you are already watching that tab in iTerm2, Terminal or Ghostty, it stays quiet.
+
+### Can I get a push on my phone when Claude Code is waiting?
+
+Yes. Under **Phone** in the menu, Nudge Lamp can push through [ntfy](https://ntfy.sh) when you are away from the Mac. It can also mute the Claude app's own pushes while you are at the Mac. See [On your phone](#on-your-phone).
+
+### I run many Claude Code sessions in parallel. Which one needs me?
+
+The menu lists every session with its state. The count next to the bulb shows how many need you, and clicking a session opens its exact terminal tab or pane.
+
+### Does it work with my terminal?
+
+iTerm2, Terminal, Ghostty and Rex jump to the exact tab or pane. For any other terminal you can add a one-line rule; see [Terminals](#terminals). Without a rule it brings the app to the front.
+
+### Does it read my code or send anything anywhere?
+
+No. It only reads session status from `claude agents --json` on your Mac. Nothing leaves the Mac unless you turn on ntfy pushes, and those contain only a count of waiting sessions unless you choose to add their names.
 
 ## Development
 
