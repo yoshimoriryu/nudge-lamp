@@ -390,9 +390,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let title = summary.needsYouCount > 0 ? " \(summary.needsYouCount)" : ""
         if button.title != title { button.title = title }
-        button.toolTip = summary.needsYouCount > 0
+        // Only on change: setting a tooltip, even to the same text, makes AppKit re-register it.
+        let tip = summary.needsYouCount > 0
             ? "\(summary.needsYouCount) Claude Code session(s) need you"
             : "Nudge Lamp: \(StatusIcon.label(for: summary.state))"
+        if button.toolTip != tip { button.toolTip = tip }
 
         critterLayer.isHidden = !characterOn
         if characterOn, let cell = button.cell as? NSButtonCell {
