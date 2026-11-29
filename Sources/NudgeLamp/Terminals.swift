@@ -136,13 +136,32 @@ enum Terminals {
         return nil
     }
 
-    /// Jumps to a session: the exact tab in iTerm2, Terminal or Ghostty, or the owning app
-    /// anywhere else. Returns a short description of what happened, for `--reveal`.
+    /// Jumps to a session: the exact pane through a terminal rule (Rex, or the user's own rules),
+    /// the exact tab in iTerm2, Terminal or Ghostty, or the owning app anywhere else.
+    /// Returns a short description of what happened, for `--reveal`.
     @MainActor
     @discardableResult
     static func reveal(pid: Int32) -> String {
         let app = owningApp(of: pid)
-        if let tty = ProcessLookup.tty(of: pid),
+        let tty = ProcessLookup.tty(of: pid)
+        if let env = ProcessEnvironment.read(pid: pid),
+           let rule = TerminalRules.match(
+               (try? TerminalRules.load()) ?? TerminalRules.builtIn, env: env, owningApp: app?.bundleIdentifier
+           ) {
+            // App first: Rex.app re-selects the tab it was showing when it becomes active, which
+            // would undo a pane switch made before.
+            let ruleApp = rule.app.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
+            if let target = ruleApp ?? app {
+                target.activate()
+                let deadline = Date().addingTimeInterval(1)
+                while !target.isActive, Date() < deadline {
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+                }
+            }
+            let ran = TerminalRules.command(rule, env: env, tty: tty).map { run($0, env: env) } ?? false
+            return ran ? "focused the session's pane in \(rule.name)" : "\(rule.name) reveal command failed"
+        }
+        if let tty,
            let terminal = ScriptableTerminal(bundleID: app?.bundleIdentifier),
            terminal.reveal(tty: tty) {
             return "focused the \(tty) tab in \(terminal.name)"
@@ -150,5 +169,25 @@ enum Terminals {
         guard let app else { return "no terminal app found for pid \(pid)" }
         app.activate()
         return "brought \(app.localizedName ?? app.bundleIdentifier ?? "the app") to the front"
+    }
+
+    /// Runs a rule's command with the session's environment, so the terminal's CLI finds its
+    /// server the same way it would inside that pane. Gives up after 2 seconds.
+    private static func run(_ argv: [String], env: [String: String]) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: argv[0])
+        process.arguments = Array(argv.dropFirst())
+        process.environment = env
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return false }
+        let deadline = Date().addingTimeInterval(2)
+        while process.isRunning, Date() < deadline { usleep(10_000) }
+        guard !process.isRunning else {
+            process.terminate()
+            return false
+        }
+        return process.terminationStatus == 0
     }
 }

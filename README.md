@@ -34,7 +34,17 @@ Turn on Walk When Idle in the menu to let it out. It is off by default.
 | Terminal | Click a session | Knows which tab you are on |
 | --- | --- | --- |
 | iTerm2, Terminal, Ghostty | Opens the exact tab | Yes, so it stays quiet while you watch |
+| Rex, and any terminal you add a rule for | Opens the exact pane | No |
 | Any other (VS Code, Warp, kitty, WezTerm and more) | Brings the app to the front | No |
+
+To teach Nudge Lamp another terminal, add a rule to `~/.config/nudge-lamp/terminals.json`. A rule applies when the session's environment has `env` set, and runs `reveal` with that environment, with no shell. `{env:NAME}` becomes the session's variable and `{tty}` its terminal device. A bare program name is looked up in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `/bin`, not the session's PATH; use a full path for anything else. `app`, optional, is the bundle ID to bring to the front first. Your rules are tried before the built-in Rex rule, and `--doctor` shows whether the file loaded.
+
+```json
+[
+  { "name": "WezTerm", "env": "WEZTERM_PANE", "reveal": ["wezterm", "cli", "activate-pane", "--pane-id", "{env:WEZTERM_PANE}"] },
+  { "name": "tmux", "env": "TMUX_PANE", "reveal": ["tmux", "select-window", "-t", "{env:TMUX_PANE}", ";", "select-pane", "-t", "{env:TMUX_PANE}"] }
+]
+```
 
 ## Install
 
