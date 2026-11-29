@@ -188,7 +188,7 @@ make resources # check CPU and memory against the budget
 make release   # publish a universal build to GitHub releases
 ```
 
-GitHub Actions runs the unit tests, the app build and the CPU and memory check on every pull request and on `main`.
+GitHub Actions runs the unit tests, the app build and the CPU and memory check on every push to any branch, and on pull requests from forks.
 
 ## License
 
