@@ -36,10 +36,10 @@ Turn on Walk When Idle in the menu to let it out. It is off by default.
 | Terminal | Click a session | Knows which tab you are on |
 | --- | --- | --- |
 | iTerm2, Terminal, Ghostty | Opens the exact tab | Yes, so it stays quiet while you watch |
-| Rex, and any terminal you add a rule for | Opens the exact pane (for Rex sessions other than the one on screen, turn on Remote Control in Rex Settings > General) | No |
+| Rex, and any terminal you add a rule for | Opens the exact pane (for Rex sessions other than the one on screen, turn on Remote Control in Rex Settings > General) | Rex: yes, by the focused pane of each Rex session's front tab, so a session that is not on screen can count as seen. Other rules: if they have `focus` |
 | Any other (VS Code, Warp, kitty, WezTerm and more) | Brings the app to the front | No |
 
-To teach Nudge Lamp another terminal, add a rule to `~/.config/nudge-lamp/terminals.json`. A rule applies when the session's environment has `env` set, and runs `reveal` with that environment, with no shell. `{env:NAME}` becomes the session's variable and `{tty}` its terminal device. A bare program name is looked up in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `/bin`, not the session's PATH; use a full path for anything else. `app`, optional, is the bundle ID to bring to the front first. Your rules are tried before the built-in Rex rule, and `--doctor` shows whether the file loaded.
+To teach Nudge Lamp another terminal, add a rule to `~/.config/nudge-lamp/terminals.json`. A rule applies when the session's environment has `env` set, and runs `reveal` with that environment, with no shell. `{env:NAME}` becomes the session's variable and `{tty}` its terminal device. A bare program name is looked up in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `/bin`, not the session's PATH; use a full path for anything else. `app`, optional, is the bundle ID to bring to the front first. `focus`, optional and used only with `app`, is a command filled in the same way that exits 0 when the session's pane is the one in front; Nudge Lamp runs it while `app` is the front app, so a session you are watching stays quiet. Your rules are tried before the built-in Rex rule, and `--doctor` shows whether the file loaded.
 
 ```json
 [
@@ -184,8 +184,11 @@ No. It only reads session status from `claude agents --json` on your Mac. Nothin
 make test      # unit tests
 make run       # build and open from build/
 make doctor    # print setup and permission status
+make resources # check CPU and memory against the budget
 make release   # publish a universal build to GitHub releases
 ```
+
+GitHub Actions runs the unit tests, the app build and the CPU and memory check on every pull request and on `main`.
 
 ## License
 

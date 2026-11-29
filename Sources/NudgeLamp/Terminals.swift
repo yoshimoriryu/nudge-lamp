@@ -146,7 +146,7 @@ enum Terminals {
                     RunLoop.current.run(until: Date().addingTimeInterval(0.02))
                 }
             }
-            let ran = TerminalRules.command(rule, env: env, tty: tty).flatMap { run($0, env: env) } != nil
+            let ran = TerminalRules.command(rule.reveal, env: env, tty: tty).flatMap { run($0, env: env) } != nil
             return ran ? "focused the session's pane in \(rule.name)" : "\(rule.name) reveal command failed"
         }
         if let tty,
@@ -159,6 +159,17 @@ enum Terminals {
         return "brought \(app.localizedName ?? app.bundleIdentifier ?? "the app") to the front"
     }
 
+    /// Whether the session's pane is the one in front, asked through its terminal rule's `focus`
+    /// command. Only rules for `frontApp` are asked, since a pane in a hidden app is not seen.
+    static func isFocused(pid: Int32, frontApp: String, rules: [TerminalRule]) -> Bool {
+        guard let env = ProcessEnvironment.read(pid: pid),
+              let rule = TerminalRules.match(rules, env: env, owningApp: owningApp(of: pid)?.bundleIdentifier),
+              rule.app == frontApp, let focus = rule.focus,
+              let argv = TerminalRules.command(focus, env: env, tty: ProcessLookup.tty(of: pid))
+        else { return false }
+        return run(argv, env: env, timeout: 1) != nil
+    }
+
     /// Runs AppleScript in a separate process. Compiling it in the app would load the scripting
     /// runtime into Nudge Lamp for good, about 13 MB, for a check that runs now and then.
     static func osascript(_ source: String) -> String? {
@@ -166,8 +177,8 @@ enum Terminals {
     }
 
     /// Runs a command, by default with Nudge Lamp's environment, and returns its output without
-    /// the trailing newline, or nil if it failed. Gives up after 3 seconds.
-    private static func run(_ argv: [String], env: [String: String]? = nil) -> String? {
+    /// the trailing newline, or nil if it failed. Gives up after `timeout` seconds.
+    private static func run(_ argv: [String], env: [String: String]? = nil, timeout: TimeInterval = 3) -> String? {
         let process = Process()
         let output = Pipe()
         process.executableURL = URL(fileURLWithPath: argv[0])
@@ -177,7 +188,7 @@ enum Terminals {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         guard (try? process.run()) != nil else { return nil }
-        let deadline = Date().addingTimeInterval(3)
+        let deadline = Date().addingTimeInterval(timeout)
         while process.isRunning, Date() < deadline { usleep(5_000) }
         guard !process.isRunning else {
             process.terminate()

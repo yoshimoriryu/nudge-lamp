@@ -14,20 +14,38 @@ public struct TerminalRule: Codable, Equatable, Sendable {
     public var reveal: [String]
     /// Bundle ID of the app to bring to the front afterwards.
     public var app: String?
+    /// Optional command, filled in like `reveal`, that exits 0 when the session's pane is the one
+    /// in front. Asked only while `app` is the frontmost app, so a session you are watching is
+    /// marked seen.
+    public var focus: [String]?
 
-    public init(name: String, env: String, reveal: [String], app: String? = nil) {
+    public init(name: String, env: String, reveal: [String], app: String? = nil, focus: [String]? = nil) {
         self.name = name
         self.env = env
         self.reveal = reveal
         self.app = app
+        self.focus = focus
     }
 }
 
 public enum TerminalRules {
     public static let builtIn = [
         // Rex runs shells under a background server, so the parent-process walk never finds Rex.app.
-        TerminalRule(name: "Rex", env: "REX_BLOCK", reveal: ["rex", "do", "-e", rexReveal], app: "com.superlogical.rex"),
+        TerminalRule(
+            name: "Rex", env: "REX_BLOCK", reveal: ["rex", "do", "-e", rexReveal], app: "com.superlogical.rex",
+            focus: ["rex", "do", "-e", rexFocus]
+        ),
     ]
+
+    /// Succeeds when the pane is focused in its Rex session's active tab. Rex does not say which
+    /// session the app shows, so a pane in a session that is not on screen can pass too.
+    static let rexFocus = """
+        local v = rex.call("session.view", {session_id = rex.session_id})
+        for _, w in ipairs(v.windows) do
+          if w.window_id == v.active_window_id and w.focused_block_id == rex.block_id then return end
+        end
+        error("not focused")
+        """
 
     /// Focuses the pane, which makes its tab the session's active one, then asks each Rex Mac app
     /// to show that session and tab. The app keeps its own idea of which tab is showing, so the tab
@@ -63,11 +81,11 @@ public enum TerminalRules {
         }
     }
 
-    /// The rule's command with placeholders filled in and the program resolved to a full path,
-    /// or nil when a placeholder has no value or the program can't be found.
-    public static func command(_ rule: TerminalRule, env: [String: String], tty: String?) -> [String]? {
+    /// A rule's `reveal` or `focus` with placeholders filled in and the program resolved to a full
+    /// path, or nil when a placeholder has no value or the program can't be found.
+    public static func command(_ templates: [String], env: [String: String], tty: String?) -> [String]? {
         var argv: [String] = []
-        for template in rule.reveal {
+        for template in templates {
             guard let arg = expand(template, env: env, tty: tty) else { return nil }
             argv.append(arg)
         }

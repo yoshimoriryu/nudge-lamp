@@ -17,8 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var animationTick = 0
     private var ttys: [Int32: String?] = [:]
     private var focusAskedAt = Date.distantPast
-    private var focusTerminal: ScriptableTerminal?
+    private var focusApp: String?
     private var focusTab: String?
+    /// Terminal rules' answers per session process since `focusAskedAt`.
+    private var paneFocus: [Int32: Bool] = [:]
     private static let anyInput = CGEventType(rawValue: ~0)!
     private var menuIsOpen = false
     private var openSubmenus = 0
@@ -269,13 +271,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Asking iTerm2 for the focused tab is an Apple Event round trip. Only ask when the answer
         // can change something: a session needs you, or a session's status just changed.
         let previous = Dictionary(views.map { ($0.record.sessionId, $0) }, uniquingKeysWith: { a, _ in a })
-        var focusMatters = false, statusChanged = false
+        var matters: Set<String> = [], statusChanged = false
         for record in records {
             guard let old = previous[record.sessionId] else { continue }
-            if old.record.status != record.status { statusChanged = true }
-            if old.state.needsYou || statusChanged { focusMatters = true }
+            let changed = old.record.status != record.status
+            if changed { statusChanged = true }
+            if old.state.needsYou || changed { matters.insert(record.sessionId) }
         }
-        let focused = focusMatters ? focusedSessionIds(records, urgent: statusChanged) : []
+        let focused = matters.isEmpty ? [] : focusedSessionIds(records, matters: matters, urgent: statusChanged)
 
         let update = tracker.update(records, now: Date(), focused: focused)
         views = update.views
@@ -292,11 +295,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if menuIsOpen && openSubmenus == 0 { rebuildMenu() }
     }
 
-    private func focusedSessionIds(_ records: [SessionRecord], urgent: Bool) -> Set<String> {
-        guard let tty = focusedTTY(urgent: urgent) else { return [] }
+    /// Sessions in the tab or pane in front of the user. Scriptable terminals name their front tab
+    /// in one call. Terminal rules, such as Rex, are asked pane by pane, so only the sessions in
+    /// `matters` are asked, and each answer is kept until the next ask.
+    private func focusedSessionIds(_ records: [SessionRecord], matters: Set<String>, urgent: Bool) -> Set<String> {
         let live = Set(records.map(\.pid))
         ttys = ttys.filter { live.contains($0.key) }
-        return Set(records.filter { terminal(of: $0.pid) == tty }.map(\.sessionId))
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let stale = focusIsStale(front: front, urgent: urgent)
+        if let scriptable = ScriptableTerminal(bundleID: front) {
+            if stale { focusTab = scriptable.focusedTTY() }
+            guard let tty = focusTab else { return [] }
+            return Set(records.filter { terminal(of: $0.pid) == tty }.map(\.sessionId))
+        }
+        if stale { paneFocus = [:] }
+        guard let front else { return [] }
+        paneFocus = paneFocus.filter { live.contains($0.key) }
+        let unknown = records.filter { matters.contains($0.sessionId) && paneFocus[$0.pid] == nil }
+        guard !unknown.isEmpty else { return Set(records.filter { paneFocus[$0.pid] == true }.map(\.sessionId)) }
+        let rules = (try? TerminalRules.load()) ?? TerminalRules.builtIn
+        let asks = rules.contains { $0.app == front && $0.focus != nil }
+        let started = Date()
+        for record in unknown {
+            // A hung terminal must not hold the menu bar for long; the rest count as not seen until the next ask.
+            paneFocus[record.pid] = asks && Date().timeIntervalSince(started) < 1
+                && Terminals.isFocused(pid: record.pid, frontApp: front, rules: rules)
+        }
+        return Set(records.filter { paneFocus[$0.pid] == true }.map(\.sessionId))
     }
 
     /// A session's terminal. A process keeps its terminal for life, so it is looked up once.
@@ -307,23 +332,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return tty
     }
 
-    /// The tab in front of the frontmost terminal. Asking is an Apple Event round trip, so the
-    /// answer is reused until the keyboard or mouse has been used, since the tab cannot change
-    /// without them. Even then it is asked at most every 2 seconds, unless a status just changed.
-    private func focusedTTY(urgent: Bool) -> String? {
-        guard let terminal = ScriptableTerminal.frontmost else {
-            focusAskedAt = .distantPast
-            return nil
-        }
+    /// Whether to ask the front app again which tab or pane is in front. Asking costs an Apple
+    /// Event or a process, so the answer is reused until the keyboard or mouse has been used,
+    /// since the tab cannot change without them. Even then it is asked at most every 2 seconds,
+    /// unless a status just changed.
+    private func focusIsStale(front: String?, urgent: Bool) -> Bool {
         let sinceAsked = Date().timeIntervalSince(focusAskedAt)
         let sinceInput = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: Self.anyInput)
         let touched = sinceInput < sinceAsked
-        if terminal != focusTerminal || focusAskedAt == .distantPast || (touched && (urgent || sinceAsked >= 2)) {
-            focusAskedAt = Date()
-            focusTerminal = terminal
-            focusTab = terminal.focusedTTY()
+        guard front != focusApp || focusAskedAt == .distantPast || (touched && (urgent || sinceAsked >= 2)) else {
+            return false
         }
-        return focusTab
+        focusAskedAt = Date()
+        focusApp = front
+        return true
     }
 
     /// Posts a banner per event and plays one sound. A waiting session wins over a finished one,
