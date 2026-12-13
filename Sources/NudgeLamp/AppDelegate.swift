@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var menuIsOpen = false
     private var openSubmenus = 0
     private var lampState: LampState = .idle
+    private var pomodoro = Pomodoro()
     private var animator = CritterAnimator()
     private var lastPose: CritterPose?
     /// The critter lives on its own layer. Swapping layer contents is cheap, while
@@ -53,7 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Sound names for each event. "None" turns the sound off.
     private static let waitingSoundKey = "sound.waiting"
     private static let finishedSoundKey = "sound.finished"
-    private static let soundDefaults = [waitingSoundKey: "Funk", finishedSoundKey: "Glass"]
+    private static let pomodoroSoundKey = "sound.pomodoro"
+    private static let soundDefaults = [waitingSoundKey: "Funk", finishedSoundKey: "Glass", pomodoroSoundKey: "Hero"]
 
     private func sound(_ key: String) -> String {
         defaults.string(forKey: key) ?? Self.soundDefaults[key] ?? "None"
@@ -283,6 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let update = tracker.update(records, now: Date(), focused: focused)
         views = update.views
         announce(update.events)
+        if let ended = pomodoro.tick(now: Date()) { pomodoroEnded(ended) }
 
         phone.pushIfDue(views)
 
@@ -388,7 +391,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             button.image = StatusIcon.image(for: summary.state, frame: frame)
         }
-        let title = summary.needsYouCount > 0 ? " \(summary.needsYouCount)" : ""
+        var title = summary.needsYouCount > 0 ? " \(summary.needsYouCount)" : ""
+        if let remaining = pomodoro.remaining(now: Date()) {
+            title += (title.isEmpty ? " " : " · ") + Pomodoro.shortLabel(remaining)
+        }
         if button.title != title { button.title = title }
         // Only on change: setting a tooltip, even to the same text, makes AppKit re-register it.
         let tip = summary.needsYouCount > 0
@@ -534,25 +540,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             setup.forEach(menu.addItem)
             menu.addItem(.separator())
         }
+        menu.addItem(pomodoroMenu(now: now))
         if views.contains(where: { $0.state == .finished }) {
             menu.addItem(actionItem("Mark All as Seen", #selector(markAllSeen)))
         }
-        menu.addItem(soundMenu("Sound When Waiting", key: Self.waitingSoundKey))
-        menu.addItem(soundMenu("Sound When Finished", key: Self.finishedSoundKey))
+        menu.addItem(settingsMenu())
+        menu.addItem(.separator())
+        menu.addItem(actionItem("Quit Nudge Lamp", #selector(quit), key: "q"))
+    }
+
+    /// Every setting in one submenu, so the top level stays short.
+    private func settingsMenu() -> NSMenuItem {
+        let item = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        submenu.delegate = self
+        submenu.autoenablesItems = false
+        submenu.addItem(soundMenu("Sound When Waiting", key: Self.waitingSoundKey))
+        submenu.addItem(soundMenu("Sound When Finished", key: Self.finishedSoundKey))
         let test = actionItem("Send Test Nudge", #selector(sendTestNudge))
         test.toolTip = "Plays the waiting sound and shows a sample banner"
-        menu.addItem(test)
-        menu.addItem(toggleItem("Show Banners", on: bannersOn, #selector(toggleBanners)))
-        menu.addItem(phone.menuItem(delegate: self))
-        menu.addItem(toggleItem("Animated Critter", on: characterOn, #selector(toggleCharacter)))
-        menu.addItem(sizeMenu())
+        submenu.addItem(test)
+        submenu.addItem(toggleItem("Show Banners", on: bannersOn, #selector(toggleBanners)))
+        submenu.addItem(.separator())
+        submenu.addItem(phone.menuItem(delegate: self))
+        submenu.addItem(.separator())
+        submenu.addItem(toggleItem("Animated Critter", on: characterOn, #selector(toggleCharacter)))
+        submenu.addItem(sizeMenu())
         let wander = toggleItem("Walk When Idle", on: wanderOn, #selector(toggleWander))
         wander.isEnabled = characterOn
         wander.toolTip = "When nothing needs you, the critter hops out and walks along the menu bar"
-        menu.addItem(wander)
-        menu.addItem(toggleItem("Open at Login", on: SMAppService.mainApp.status == .enabled, #selector(toggleLogin)))
-        menu.addItem(.separator())
-        menu.addItem(actionItem("Quit Nudge Lamp", #selector(quit), key: "q"))
+        submenu.addItem(wander)
+        submenu.addItem(.separator())
+        submenu.addItem(toggleItem("Open at Login", on: SMAppService.mainApp.status == .enabled, #selector(toggleLogin)))
+        item.submenu = submenu
+        return item
     }
 
     private func describe(_ view: SessionView) -> String {
@@ -634,6 +655,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleBanners() { bannersOn.toggle() }
+
+    // MARK: Pomodoro
+
+    /// Start, stop and sound for the pomodoro timer. While it runs, the time left shows next to
+    /// the bulb in whole minutes and here to the second.
+    private func pomodoroMenu(now: Date) -> NSMenuItem {
+        let item = NSMenuItem(title: "Pomodoro", action: nil, keyEquivalent: "")
+        if let phase = pomodoro.phase, let remaining = pomodoro.remaining(now: now) {
+            item.subtitle = "\(phase.title), \(Pomodoro.clockLabel(remaining)) left"
+        }
+        let submenu = NSMenu()
+        submenu.delegate = self
+        submenu.autoenablesItems = false
+        for phase in Pomodoro.Phase.allCases {
+            let minutes = Int(phase.length / 60)
+            let verb = pomodoro.phase == nil ? "Start" : "Restart as"
+            let start = actionItem("\(verb) \(phase.title) (\(minutes) min)", #selector(startPomodoro(_:)))
+            start.representedObject = phase.rawValue
+            submenu.addItem(start)
+        }
+        if pomodoro.isRunning {
+            submenu.addItem(actionItem("Stop Timer", #selector(stopPomodoro)))
+        }
+        submenu.addItem(.separator())
+        submenu.addItem(soundMenu("Sound When Done", key: Self.pomodoroSoundKey))
+        item.submenu = submenu
+        return item
+    }
+
+    @objc private func startPomodoro(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let phase = Pomodoro.Phase(rawValue: raw) else { return }
+        pomodoro.start(phase, now: Date())
+        updateButton()
+    }
+
+    @objc private func stopPomodoro() {
+        pomodoro.stop()
+        updateButton()
+    }
+
+    private func pomodoroEnded(_ phase: Pomodoro.Phase) {
+        let name = sound(Self.pomodoroSoundKey)
+        play(name)
+        if bannersOn { notifier.postPomodoro(ended: phase) }
+    }
 
     private func sizeMenu() -> NSMenuItem {
         let item = NSMenuItem(title: "Size", action: nil, keyEquivalent: "")
