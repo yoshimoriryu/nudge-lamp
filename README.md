@@ -29,7 +29,7 @@ Click it, or let a session need you, and it panics and dashes home. Once it plug
 
 ![A click sends the bulb running home, where it lights up](docs/click.gif)
 
-Turn on Walk When Idle in the menu to let it out. It is off by default.
+Turn on **Settings → Walk When Idle** in the menu to let it out. It is off by default.
 
 ## Terminals
 
@@ -72,11 +72,13 @@ If you download the zip from the releases page with a browser, macOS blocks the 
 
 ## Settings
 
-The menu has a size picker with four sizes, a sound picker for each event, a banner switch, a switch for the animated bulb, Walk When Idle and an Open at Login switch. Hover over a sound in the picker to hear it. Send Test Nudge plays the waiting sound and shows a sample banner.
+**Settings** in the menu has a size picker with four sizes, a sound picker for each event, a banner switch, a switch for the animated bulb, Walk When Idle and an Open at Login switch. Hover over a sound in the picker to hear it. Send Test Nudge plays the waiting sound and shows a sample banner.
+
+**Pomodoro** in the menu starts a 25 minute focus timer or a 5 minute break. The minutes left show next to the bulb. When time is up you get a sound (pick it under **Sound When Done**) and a banner, and you start the next one yourself.
 
 ## On your phone
 
-Nudge Lamp can reach your iPhone in two ways. Both live under **Phone** in the menu.
+Nudge Lamp can reach your iPhone in two ways. Both live under **Settings → Phone** in the menu.
 
 ### Mute the Claude app's pushes while you are at the Mac
 
@@ -84,7 +86,7 @@ Claude Code's [Remote Control](https://code.claude.com/docs/en/remote-control) c
 
 Nudge Lamp keeps a marker file that exists only while you are at the Mac: the screen is unlocked and awake and you used the keyboard or mouse within the last two minutes (see **Away After No Input For**). Claude Code skips its pushes while that file exists.
 
-To switch it on, choose **Phone → Set Up Claude Code…**. Nudge Lamp also offers this once, a few seconds after its first launch. Nothing changes until you click **Add**. Then Nudge Lamp:
+To switch it on, choose **Settings → Phone → Set Up Claude Code…**. Nudge Lamp also offers this once, a few seconds after its first launch. Nothing changes until you click **Add**. Then Nudge Lamp:
 
 - adds one `CLAUDE_CLIENT_PRESENCE_FILE` line under `"env"` in `~/.claude/settings.json`,
 - turns on **Push when actions required**, the same switch as in `/config` (`inputNeededNotifEnabled`). You can untick this in the dialog,
@@ -164,7 +166,7 @@ When a session finishes its turn, the bulb turns amber and stays that way until 
 
 ### Can I get a push on my phone when Claude Code is waiting?
 
-Yes. Under **Phone** in the menu, Nudge Lamp can push through [ntfy](https://ntfy.sh) when you are away from the Mac. It can also mute the Claude app's own pushes while you are at the Mac. See [On your phone](#on-your-phone).
+Yes. Under **Settings → Phone** in the menu, Nudge Lamp can push through [ntfy](https://ntfy.sh) when you are away from the Mac. It can also mute the Claude app's own pushes while you are at the Mac. See [On your phone](#on-your-phone).
 
 ### I run many Claude Code sessions in parallel. Which one needs me?
 

@@ -43,6 +43,21 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center.add(UNNotificationRequest(identifier: "nudge-lamp-test", content: content, trigger: nil))
     }
 
+    /// A banner when a pomodoro phase ends. It carries no pid, so clicking it does nothing.
+    func postPomodoro(ended phase: Pomodoro.Phase) {
+        guard let center else { return }
+        let content = UNMutableNotificationContent()
+        switch phase {
+        case .focus:
+            content.title = "Focus done"
+            content.body = "Time for a break. Start one from the Pomodoro menu."
+        case .rest:
+            content.title = "Break over"
+            content.body = "Ready to focus again? Start from the Pomodoro menu."
+        }
+        center.add(UNNotificationRequest(identifier: "nudge-lamp-pomodoro", content: content, trigger: nil))
+    }
+
     /// Removes banners for sessions that no longer need the user.
     func clear(sessionIds: [String]) {
         guard !sessionIds.isEmpty else { return }
